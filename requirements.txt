@@ -1,0 +1,10 @@
+streamlit>=1.40
+requests>=2.32
+python-dotenv>=1.0
+openai>=1.50
+pillow>=10.4
+numpy>=1.26
+tifffile>=2024.8
+folium>=0.17
+streamlit-folium>=0.22
+pytest>=8.3
