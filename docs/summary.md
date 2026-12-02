@@ -1,0 +1,48 @@
+# One-page summary: Wildfire EO Explainer
+
+## What I built
+A Streamlit app that explains a wildfire from free Earth observation data:
+- You pick a place and the fire dates.
+- The app fetches imagery, Sentinel-2 burn indices and weather.
+- It computes burned area and severity.
+- gpt-4o-mini explains the result and answers questions, using only that data.
+
+I tested it on the **Evros/Dadia fire, Greece, Aug 2023**:
+- The weather data shows the expected fire weather: 36 °C, 16 % minimum humidity, gusts up to 73 km/h, 12 dry days before ignition.
+- The VIIRS false colour shows the burn scar clearly.
+
+## Sources compared
+| Source | Verdict | Why |
+|---|---|---|
+| NASA GIBS | **Used** | No account; one WMS call = one image; fire detections + burn-scar false colour. Coarse, and pictures only. |
+| Copernicus STAC | **Used, for search only** | No account; finds clear dates and cloud %. Its assets are full tiles, far too big to download for a small box. |
+| Sentinel Hub (CDSE) | **Used, core analysis** | Computes NBR/NDVI server-side for just my box at 20 m. Needs a free account; 10k requests/month. |
+| Open-Meteo | **Used** | No account; explains *why* the fire spread. One grid cell, 5-day lag. |
+| NASA CMR | Not used | Metadata search that overlaps with STAC. |
+| Copernicus Browser | Manual validation | Good for eyeballing my results; no API. |
+
+Full notes: [01-data-sources.md](01-data-sources.md).
+
+## EVE vs ChatGPT vs Claude
+*To fill in after the hands-on session ([02-eve-comparison.md](02-eve-comparison.md)): total scores, and the 2–3 most telling examples (accuracy, citations, hallucinations, grounding on my app's data).*
+
+What I learned about EVE from the docs:
+- It is a 24B Mistral-Small-3.2 fine-tune specialised for EO, Apache-2.0, with RAG and citations in the hosted chat.
+- Self-hosting needs ~55 GB of GPU memory.
+- Its `mcp-tool-registry` includes an **EFFIS burnt-area tool**. That is the most useful piece for this app, as an independent check of my burned-area figure.
+
+## Design decisions (and why)
+1. **Wildfires** were the best fit: a standard, well-documented index (dNBR), clear before/after dates, and all three sources add something.
+2. **The code computes numbers; the AI interprets them.** LLMs cannot measure hectares from a JPEG and will invent figures. This turns "never invent numbers" into a property of the design, not a hope.
+3. **STAC to search + Sentinel Hub for pixels**, instead of downloading products: kilobytes instead of hundreds of MB.
+4. **Every source is optional.** If one fails or is unconfigured, the others still run, and the failure is passed to the AI so it can say what is missing.
+5. **Small images, at most 3, `detail: "low"`:** a flat 2,833 tokens per image for gpt-4o-mini, so one question costs ~7–11k input tokens, about $0.001–0.002. Usage is logged to `outputs/usage.csv`.
+6. **WMS 1.1.1 and one bbox convention** (lon/lat everywhere) avoid the classic axis-order bug.
+7. **Security:** `.gitignore` was the first commit; `.env.example` only; a script plus an optional pre-commit hook scan the whole git history for keys.
+
+## What I'd improve next
+- Add the EVE `effis` MCP tool as a fourth source, to cross-check burned area against the official EU product.
+- Use the **pre-fire scene closest to ignition**, rather than the least-cloudy mosaic over 30 days, to reduce seasonal-change noise. Add **RdNBR** for sparse vegetation.
+- **Sentinel-1 radar** for smoke- or cloud-covered fires, and a recovery time series (monthly NDVI for 1–2 years).
+- Count VIIRS fire detections numerically via NASA FIRMS instead of only showing them as dots.
+- Draw the area on the map instead of using a centre point plus size.
