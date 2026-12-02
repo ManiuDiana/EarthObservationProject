@@ -6,7 +6,7 @@
 *.key
 
 # --- Local tool settings (may contain personal paths/permissions) ---
-.claude/settings.local.json
+.claude/
 
 # --- Python ---
 .venv/
