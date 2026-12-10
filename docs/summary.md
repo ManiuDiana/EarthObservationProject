@@ -24,7 +24,13 @@ I tested it on the **Evros/Dadia fire, Greece, Aug 2023**:
 Full notes: [01-data-sources.md](01-data-sources.md).
 
 ## EVE vs ChatGPT vs Claude
-*To fill in after the hands-on session ([02-eve-comparison.md](02-eve-comparison.md)): total scores, and the 2–3 most telling examples (accuracy, citations, hallucinations, grounding on my app's data).*
+Hands-on so far: **Q8 only** (same Evros DATA + images). Full write-up: [02-eve-comparison.md](02-eve-comparison.md).
+
+| Model | Relevance for the user | Cost (this question) | Takeaway |
+|---|---|---|---|
+| **Claude Opus 5.5** | Highest — clear size/severity, reads the maps, strong uncertainty | $0 via work chat (API would cost more) | Best comparative answer |
+| **OpenAI gpt-4o-2024-08-06** (confirmed in usage log; not gpt-5-mini) | Good — correct numbers, short Evidence/Limitations | **~$0.0097** measured | Best default inside the app |
+| **EVE (hosted)** | Medium — full class table, weak on uncertainty; called mean dNBR 0.564 “high” | $0 | Free EO check; integrate **EFFIS tools**, not necessarily the chat model |
 
 What I learned about EVE from the docs:
 - It is a 24B Mistral-Small-3.2 fine-tune specialised for EO, Apache-2.0, with RAG and citations in the hosted chat.
