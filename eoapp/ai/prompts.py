@@ -7,9 +7,10 @@ from __future__ import annotations
 
 from ..imaging import to_data_url
 from ..models import AnalysisBundle
+from .catalog import image_tokens
 
 MAX_IMAGES = 3
-IMAGE_DETAIL = "low"   # gpt-4o-mini: flat 2,833 tokens per image at low detail (OpenAI vision guide)
+IMAGE_DETAIL = "low"   # tokens per image differ by model (see catalog.py)
 
 SYSTEM_PROMPT = """You are an Earth observation (EO) analyst specialising in wildfires.
 You explain satellite and weather data to a non-expert user.
@@ -105,8 +106,12 @@ def build_messages(b: AnalysisBundle, question: str,
     return [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": content}]
 
 
-def estimate_input_tokens(messages: list[dict]) -> int:
-    """Rough pre-flight estimate: ~4 characters per text token + 2,833 tokens per low-detail image."""
+def estimate_input_tokens(messages: list[dict], model: str) -> int:
+    """Rough pre-flight estimate: text + the model's tokens per image.
+
+    Uses ~2.3 characters per token, measured on real requests. The usual rule of thumb (4) is for
+    prose; our context is mostly numbers and dates, which split into more tokens.
+    """
     chars, images = 0, 0
     for m in messages:
         if isinstance(m["content"], str):
@@ -117,4 +122,4 @@ def estimate_input_tokens(messages: list[dict]) -> int:
                     chars += len(part["text"])
                 else:
                     images += 1
-    return chars // 4 + images * 2833
+    return round(chars / 2.3) + images * image_tokens(model)

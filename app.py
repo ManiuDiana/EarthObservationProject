@@ -13,9 +13,10 @@ import pandas as pd
 import streamlit as st
 from streamlit_folium import st_folium
 
+from eoapp.ai.catalog import ModelInfo, fetch_models, price, select_usable
 from eoapp.ai.client import AiError, ask
 from eoapp.ai.prompts import build_context, build_messages, estimate_input_tokens
-from eoapp.config import MissingConfig, get_cdse_credentials, get_model, get_openai_key
+from eoapp.config import DEFAULT_MODEL, MissingConfig, get_cdse_credentials, get_model, get_openai_key
 from eoapp.events import EVENTS
 from eoapp.geo import MAX_SIZE_KM, MIN_SIZE_KM, bbox_from_point, geocode
 from eoapp.models import AnalysisBundle
@@ -41,7 +42,7 @@ ss.setdefault("fire_start", _default.fire_start)
 ss.setdefault("fire_end", _default.fire_end)
 ss.setdefault("place_label", _default.label)
 ss.setdefault("bundle", None)
-ss.setdefault("qa", [])            # list of (question, answer) pairs
+ss.setdefault("qa", [])            # list of (question, answer, usage label)
 ss.setdefault("question", "")
 
 # A map click is stored as "pending" and applied here, BEFORE the lat/lon widgets are created
@@ -76,6 +77,41 @@ def cached_geocode(name: str):
     return geocode(name)
 
 
+@st.cache_data(show_spinner="Loading your OpenAI models...", ttl=3600)
+def cached_models() -> list[ModelInfo]:
+    return fetch_models()
+
+
+def model_picker() -> str:
+    """Dropdown of the chat models this API key can use. Returns the chosen model id."""
+    configured = get_model()
+    try:
+        get_openai_key()
+        options = {m.id: m for m in select_usable(cached_models(), keep=configured)}
+    except MissingConfig:
+        st.warning("OPENAI_API_KEY missing: add it to .env (see README). Data can still be fetched.")
+        return configured
+    except Exception as e:  # bad key, no network... - keep the app usable
+        logging.warning("Could not list OpenAI models: %s", e.__class__.__name__)
+        st.warning(f"Could not load the model list ({e.__class__.__name__}). Using {configured}.")
+        return configured
+    if not options:
+        st.warning(f"This API key lists no compatible chat models. Using {configured}.")
+        return configured
+
+    if ss.get("model") not in options:   # first run, or the model was retired meanwhile
+        ss.model = next((m for m in (configured, DEFAULT_MODEL) if m in options), next(iter(options)))
+    st.selectbox("OpenAI model", list(options), key="model", format_func=lambda i: options[i].label,
+                 help="Chat models your API key can see, newest first. Prices are USD per 1M input / output "
+                      "tokens. Models this app can't use (audio, image generation, -pro, codex, search) and "
+                      "dated snapshots are hidden.")
+    if configured not in options:
+        st.caption(f"⚠️ {configured} (OPENAI_MODEL in .env) can't be used here.")
+    if options[ss.model].shutdown:
+        st.caption(f"⚠️ OpenAI retires this model on {options[ss.model].shutdown}.")
+    return ss.model
+
+
 # ---------- sidebar: inputs ----------
 with st.sidebar:
     st.header("1. Place")
@@ -107,13 +143,11 @@ with st.sidebar:
                           help="Sentinel-2 scenes cloudier than this are ignored.")
     fetch = st.button("Fetch satellite & weather data", type="primary", width="stretch")
 
+    st.header("3. AI model")
+    model = model_picker()
+
     st.divider()
     st.caption("Configuration")
-    try:
-        get_openai_key()
-        st.caption(f"✅ OpenAI key found (model: {get_model()})")
-    except MissingConfig:
-        st.warning("OPENAI_API_KEY missing: add it to .env (see README). Data can still be fetched.")
     if get_cdse_credentials():
         st.caption("✅ Copernicus (Sentinel Hub) credentials found")
     else:
@@ -199,12 +233,13 @@ if b.weather:
         st.caption(f"Fire period: {b.windows.fire_start} to {b.windows.fire_end}. Source: {b.weather.source_url}")
 
 # --- Q&A ---
-st.subheader("3. Ask the AI")
-for q, a in ss.qa:
+st.subheader("4. Ask the AI")
+for q, a, usage in ss.qa:
     with st.chat_message("user"):
         st.write(q)
     with st.chat_message("assistant"):
         st.markdown(a)
+        st.caption(usage)
 
 st.caption("Example questions:")
 ex_cols = st.columns(2)
@@ -212,23 +247,20 @@ for i, q in enumerate(EXAMPLE_QUESTIONS):
     if ex_cols[i % 2].button(q, width="stretch"):
         ss.question = q
 question = st.text_area("Your question", key="question", height=80)
-messages = build_messages(b, question or "(question)", ss.qa)
-st.caption(f"Each question sends ~{estimate_input_tokens(messages):,} input tokens "
-           f"({min(len(b.images), 3)} image(s) at low detail) to {get_model()}.")
+messages = build_messages(b, question or "(question)", [(q, a) for q, a, _ in ss.qa])
+n_tokens = estimate_input_tokens(messages, model)
+cost = f", ~${n_tokens * price(model)[0] / 1e6:.4f} plus the answer" if price(model) else ""
+st.caption(f"Each question sends ~{n_tokens:,} input tokens "
+           f"({min(len(b.images), 3)} image(s) at low detail) to {model}{cost}.")
 
 if st.button("Ask AI", type="primary", disabled=not question.strip()):
-    with st.spinner("Asking the model..."):
+    with st.spinner(f"Asking {model}..."):
         try:
-            ans = ask(build_messages(b, question, ss.qa))
-            ss.qa.append((question, ans.text))
-            ss.last_usage = (f"Last answer by {ans.model}: {ans.input_tokens:,} input + "
-                             f"{ans.output_tokens:,} output tokens (~${ans.cost_usd:.4f})")
+            ans = ask(messages, model)
+            ss.qa.append((question, ans.text, ans.usage_label))
             st.rerun()   # redraw so the new answer appears in the chat above
         except AiError as e:
             st.error(str(e))
-
-if ss.get("last_usage"):
-    st.caption(ss.last_usage)
 
 with st.expander("Show exactly what is sent to the AI (text part)"):
     st.code(build_context(b), language="text")

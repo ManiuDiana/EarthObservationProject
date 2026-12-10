@@ -5,7 +5,7 @@ A Streamlit app that explains a wildfire from free Earth observation data:
 - You pick a place and the fire dates.
 - The app fetches imagery, Sentinel-2 burn indices and weather.
 - It computes burned area and severity.
-- gpt-4o-mini explains the result and answers questions, using only that data.
+- An OpenAI model (default gpt-4o-mini, selectable in the UI) explains the result and answers questions, using only that data.
 
 I tested it on the **Evros/Dadia fire, Greece, Aug 2023**:
 - The weather data shows the expected fire weather: 36 °C, 16 % minimum humidity, gusts up to 73 km/h, 12 dry days before ignition.
@@ -36,9 +36,10 @@ What I learned about EVE from the docs:
 2. **The code computes numbers; the AI interprets them.** LLMs cannot measure hectares from a JPEG and will invent figures. This turns "never invent numbers" into a property of the design, not a hope.
 3. **STAC to search + Sentinel Hub for pixels**, instead of downloading products: kilobytes instead of hundreds of MB.
 4. **Every source is optional.** If one fails or is unconfigured, the others still run, and the failure is passed to the AI so it can say what is missing.
-5. **Small images, at most 3, `detail: "low"`:** a flat 2,833 tokens per image for gpt-4o-mini, so one question costs ~7–11k input tokens, about $0.001–0.002. Usage is logged to `outputs/usage.csv`.
+5. **Small images, at most 3, `detail: "low"`:** a flat 2,833 tokens per image for gpt-4o-mini (measured: ~8,000 input tokens and $0.0013 per question with 2 images). Newer models bill ~300 tokens per image. Usage is logged to `outputs/usage.csv`.
 6. **WMS 1.1.1 and one bbox convention** (lon/lat everywhere) avoid the classic axis-order bug.
-7. **Security:** `.gitignore` was the first commit; `.env.example` only; a script plus an optional pre-commit hook scan the whole git history for keys.
+7. **Selectable model:** the list comes live from the API key and is filtered to models this app can use. OpenAI retires gpt-4o-mini on 14 Jan 2027, so a hard-coded model would break the app. Newer models reject a custom `temperature`, so the client retries without it.
+8. **Security:** `.gitignore` was the first commit; `.env.example` only; a script plus an optional pre-commit hook scan the whole git history for keys.
 
 ## What I'd improve next
 - Add the EVE `effis` MCP tool as a fourth source, to cross-check burned area against the official EU product.

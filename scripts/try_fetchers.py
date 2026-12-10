@@ -27,6 +27,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--event", default="evros", choices=sorted(EVENTS))
     ap.add_argument("--ask", help="question to send to the AI model (uses your OpenAI key)")
+    ap.add_argument("--model", help="OpenAI model id (default: OPENAI_MODEL from .env)")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -52,9 +53,8 @@ def main() -> int:
     if args.ask:
         from eoapp.ai.client import ask
         from eoapp.ai.prompts import build_messages
-        ans = ask(build_messages(b, args.ask))
-        print(f"\n--- AI answer ({ans.model}, ~{ans.input_tokens} in / {ans.output_tokens} out tokens, "
-              f"~${ans.cost_usd:.4f}) ---\n{ans.text}")
+        ans = ask(build_messages(b, args.ask), args.model)
+        print(f"\n--- AI answer ({ans.usage_label}) ---\n{ans.text}")
     return 0
 
 
